@@ -72,6 +72,30 @@ Most RAG demos split text on a fixed character window, dump the top-k chunks int
 
 **Decoupled synthesis backend.** Synthesis is isolated behind a single `synthesize(query, top_chunks)` function with a provider-agnostic return schema. The project started on the Gemini API; when a Google account-level restriction blocked `AIza` key generation, swapping to a local Ollama model was a single-function change — the threshold gate, prompt, JSON parsing, and error handling were untouched. *(`backend/app/services/synthesis_service.py`)*
 
+## Evaluation
+
+Retrieval is evaluated on 100 clause-lookup queries over 20 contracts from
+[CUAD](https://github.com/TheAtticusProject/cuad), using CUAD's lawyer-annotated
+clause spans as ground truth (no hand-made or generated labels). Contracts go
+through LexRAG's own hierarchy parser and chunker, giving 1,163 chunks.
+
+| Scope | System | R@1 | R@5 | R@10 | MRR@10 | nDCG@10 |
+|---|---|---|---|---|---|---|
+| per contract | BM25 baseline | 0.386 | 0.660 | 0.732 | 0.569 | 0.580 |
+| per contract | BGE + FAISS | not run yet | | | | |
+| per contract | BGE + FAISS + MiniLM rerank | not run yet | | | | |
+
+Only the BM25 baseline has run so far; the dense and rerank rows need a machine
+that can download the model weights. Full method, the stricter all-contracts
+setting, and latency are in [eval/RESULTS.md](eval/RESULTS.md). Reproduce with
+`python eval/run_eval.py --update-md`.
+
+## Deployment
+
+See [DEPLOY.md](DEPLOY.md). The synthesis LLM is configurable with
+`LLM_PROVIDER` (`ollama` for local use, `openai` for any OpenAI-compatible API
+such as Groq, or `none` for retrieval-only), so the hosted demo doesn't need Ollama.
+
 ## Author / Acknowledgements
 
 The concept evolved from work on **PRISM**, Profinch's RFP automation tool, where two retrieval limitations surfaced during analysis: chunking that didn't preserve clause boundaries (limiting citation accuracy) and answers without traceable source locations. LexRAG is a from-scratch exploration of solving both — structure-aware chunking and clause-level citation grounding — in a legal document context.
