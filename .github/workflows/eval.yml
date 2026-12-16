@@ -1,0 +1,40 @@
+name: Retrieval eval
+
+on:
+  push:
+    branches: [main, eval-and-deploy]
+    paths:
+      - "backend/app/models/**"
+      - "backend/app/config.py"
+      - "backend/requirements-*.txt"
+      - "eval/**"
+      - ".github/workflows/eval.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [torch, onnx]
+    env:
+      MODEL_BACKEND: ${{ matrix.backend }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          if [ "$MODEL_BACKEND" = torch ]; then
+            pip install --index-url https://download.pytorch.org/whl/cpu torch==2.12.0
+          fi
+          pip install -r backend/requirements-$MODEL_BACKEND.txt -r eval/requirements.txt
+      - name: Run eval
+        run: |
+          python eval/run_eval.py --systems bm25 dense rerank | tee out.txt
+          { echo "### MODEL_BACKEND=$MODEL_BACKEND"; sed -n '/^| Scope/,$p' out.txt; } >> "$GITHUB_STEP_SUMMARY"

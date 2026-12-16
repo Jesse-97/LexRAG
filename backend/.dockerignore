@@ -1,6 +1,13 @@
 .env
+.env.*
+!.env.example
 .venv
 venv
 __pycache__
 *.pyc
 temp_*
+requirements.txt
+Dockerfile
+.dockerignore
+*.md
+tests

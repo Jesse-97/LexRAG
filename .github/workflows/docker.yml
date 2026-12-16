@@ -1,0 +1,98 @@
+name: Backend image
+
+on:
+  push:
+    branches: [main, eval-and-deploy]
+    paths:
+      - "backend/**"
+      - ".github/workflows/docker.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/jesse-97/lexrag-backend
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - backend: torch
+            suffix: ""
+          - backend: onnx
+            suffix: "-onnx"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Short SHA
+        id: sha
+        run: echo "short=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: backend
+          platforms: linux/amd64
+          build-args: MODEL_BACKEND=${{ matrix.backend }}
+          load: true
+          tags: lexrag-backend:test
+          cache-from: type=gha,scope=${{ matrix.backend }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.backend }}
+
+      - name: Smoke test (offline model load, peak RSS, /api/health)
+        run: |
+          docker image inspect lexrag-backend:test --format 'Image size: {{.Size}} bytes' | tee -a "$GITHUB_STEP_SUMMARY"
+          cat > /tmp/probe.py <<'PY'
+          import resource
+          from app.models.embedding_model import embedding_model as e
+          from app.models.reranker_model import reranker_model as r
+          load = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
+          passage = " ".join(["The Licensee shall indemnify the Licensor against all claims"] * 30)
+          q = e.embed_query("Who has to indemnify whom?")
+          s = r.score("Who has to indemnify whom?", [passage] * 10)
+          peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
+          print(f"dim={q.shape[0]} scores={[round(float(x), 2) for x in s[:2]]}")
+          print(f"peak RSS after model load: {load:.0f} MB, after embed + rerank of 10 passages: {peak:.0f} MB")
+          PY
+          docker run --rm --network none -v /tmp/probe.py:/tmp/probe.py:ro \
+            lexrag-backend:test python /tmp/probe.py | tee -a "$GITHUB_STEP_SUMMARY"
+
+          docker run -d --name api --network none -e PORT=9000 lexrag-backend:test
+          for i in $(seq 1 60); do
+            if docker exec api python -c "import urllib.request,sys; sys.stdout.write(urllib.request.urlopen('http://127.0.0.1:9000/api/health').read().decode())"; then
+              echo; break
+            fi
+            sleep 2
+          done
+          docker exec api python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9000/api/health')"
+          echo "uvicorn container memory (idle, models loaded): $(docker stats --no-stream --format '{{.MemUsage}}' api)" | tee -a "$GITHUB_STEP_SUMMARY"
+          docker inspect api --format 'Cmd: {{json .Config.Cmd}}  ExposedPorts: {{json .Config.ExposedPorts}}' | tee -a "$GITHUB_STEP_SUMMARY"
+          docker rm -f api
+
+      - name: Push
+        uses: docker/build-push-action@v6
+        with:
+          context: backend
+          platforms: linux/amd64
+          build-args: MODEL_BACKEND=${{ matrix.backend }}
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ matrix.backend == 'torch' && 'latest' || 'onnx' }}
+            ${{ env.IMAGE }}:${{ steps.sha.outputs.short }}${{ matrix.suffix }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.description=LexRAG backend (${{ matrix.backend }})
+          cache-from: type=gha,scope=${{ matrix.backend }}
