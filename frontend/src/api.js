@@ -3,7 +3,7 @@ import axios from "axios";
 // Backend runs on localhost:8000. Synthesis is a local model with a server-side
 // timeout up to ~120s, so we allow a generous client timeout (130s).
 const client = axios.create({
-  baseURL: "http://localhost:8000",
+  baseURL: import.meta.env.VITE_API_URL || "http://localhost:8000",
   timeout: 130000,
 });
 
