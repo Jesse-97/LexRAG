@@ -1,6 +1,7 @@
 # MODEL_BACKEND=torch (default): sentence-transformers + CPU-only PyTorch, ~2 GB RAM.
 # MODEL_BACKEND=onnx: fastembed + ONNX Runtime, no torch, fits a 512 MB-1 GB instance.
 #   docker build --build-arg MODEL_BACKEND=onnx -t lexrag-backend:onnx .
+# EMBED_MODEL picks the BGE size baked in (bge-small-en-v1.5 for 512 MB hosts).
 FROM python:3.12-slim
 
 ARG MODEL_BACKEND=torch
@@ -23,6 +24,9 @@ RUN if [ "$MODEL_BACKEND" = "torch" ]; then \
  && useradd -m appuser && chown appuser /app
 
 USER appuser
+
+ARG EMBED_MODEL=BAAI/bge-base-en-v1.5
+ENV EMBED_MODEL=${EMBED_MODEL}
 
 # Bake the models into the image so cold starts don't download them.
 COPY app/__init__.py app/config.py ./app/

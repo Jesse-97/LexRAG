@@ -20,12 +20,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        backend: [torch, onnx]
+        include:
+          - backend: torch
+            embed: BAAI/bge-base-en-v1.5
+          - backend: onnx
+            embed: BAAI/bge-base-en-v1.5
+          - backend: onnx
+            embed: BAAI/bge-small-en-v1.5
     env:
       MODEL_BACKEND: ${{ matrix.backend }}
+      EMBED_MODEL: ${{ matrix.embed }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - name: Install
@@ -37,4 +44,4 @@ jobs:
       - name: Run eval
         run: |
           python eval/run_eval.py --systems bm25 dense rerank | tee out.txt
-          { echo "### MODEL_BACKEND=$MODEL_BACKEND"; sed -n '/^| Scope/,$p' out.txt; } >> "$GITHUB_STEP_SUMMARY"
+          { echo "### MODEL_BACKEND=$MODEL_BACKEND EMBED_MODEL=$EMBED_MODEL"; sed -n '/^| Scope/,$p' out.txt; } >> "$GITHUB_STEP_SUMMARY"

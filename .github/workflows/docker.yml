@@ -23,11 +23,19 @@ jobs:
       matrix:
         include:
           - backend: torch
+            embed: BAAI/bge-base-en-v1.5
+            tag: latest
             suffix: ""
           - backend: onnx
+            embed: BAAI/bge-base-en-v1.5
+            tag: onnx
             suffix: "-onnx"
+          - backend: onnx
+            embed: BAAI/bge-small-en-v1.5
+            tag: onnx-small
+            suffix: "-onnx-small"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Short SHA
         id: sha
@@ -46,11 +54,13 @@ jobs:
         with:
           context: backend
           platforms: linux/amd64
-          build-args: MODEL_BACKEND=${{ matrix.backend }}
+          build-args: |
+            MODEL_BACKEND=${{ matrix.backend }}
+            EMBED_MODEL=${{ matrix.embed }}
           load: true
           tags: lexrag-backend:test
-          cache-from: type=gha,scope=${{ matrix.backend }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.backend }}
+          cache-from: type=gha,scope=${{ matrix.tag }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.tag }}
 
       - name: Smoke test (offline model load, memory, /api/health)
         run: |
@@ -83,11 +93,6 @@ jobs:
               lexrag-backend:test python /tmp/probe.py | tee -a "$GITHUB_STEP_SUMMARY"
           }
           probe "default (offline)" --network none
-          if [ "${{ matrix.backend }}" = onnx ]; then
-            probe "MODEL_THREADS=1" --network none -e MODEL_THREADS=1
-            probe "bge-small, MODEL_THREADS=1 (downloads bge-small)" \
-              -e HF_HUB_OFFLINE=0 -e EMBED_MODEL=BAAI/bge-small-en-v1.5 -e MODEL_THREADS=1
-          fi
 
           docker run -d --name api --network none -e PORT=9000 lexrag-backend:test
           ok=""
@@ -107,12 +112,14 @@ jobs:
         with:
           context: backend
           platforms: linux/amd64
-          build-args: MODEL_BACKEND=${{ matrix.backend }}
+          build-args: |
+            MODEL_BACKEND=${{ matrix.backend }}
+            EMBED_MODEL=${{ matrix.embed }}
           push: true
           tags: |
-            ${{ env.IMAGE }}:${{ matrix.backend == 'torch' && 'latest' || 'onnx' }}
+            ${{ env.IMAGE }}:${{ matrix.tag }}
             ${{ env.IMAGE }}:${{ steps.sha.outputs.short }}${{ matrix.suffix }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
-            org.opencontainers.image.description=LexRAG backend (${{ matrix.backend }})
-          cache-from: type=gha,scope=${{ matrix.backend }}
+            org.opencontainers.image.description=LexRAG backend (${{ matrix.backend }}, ${{ matrix.embed }})
+          cache-from: type=gha,scope=${{ matrix.tag }}
