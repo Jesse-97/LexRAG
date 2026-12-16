@@ -49,7 +49,7 @@ Most RAG demos split text on a fixed character window, dump the top-k chunks int
 |---|---|---|
 | Backend | FastAPI (Python 3.14) | Async API for upload + query routes |
 | Frontend | React 18 + Vite | SPA, fast dev/build |
-| Frontend | Tailwind CSS | Dark-theme styling, single cyan accent |
+| Frontend | Tailwind CSS | Light paper-and-ink theme, serif headings, single ink-blue accent |
 | Frontend | Framer Motion | Answer-reveal and transition animations |
 | Frontend | Axios | HTTP client to the backend |
 | AI/ML | BGE `bge-base-en-v1.5` | Dense embeddings (asymmetric query/passage) |

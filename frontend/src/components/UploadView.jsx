@@ -3,22 +3,27 @@ import { AnimatePresence, motion } from "framer-motion";
 import { uploadDocument } from "../api";
 
 const ACCEPTED = ["pdf", "docx"];
+const isAccepted = (file) => ACCEPTED.includes(file.name.split(".").pop()?.toLowerCase());
 
-function isAccepted(file) {
-  const ext = file.name.split(".").pop()?.toLowerCase();
-  return ACCEPTED.includes(ext);
-}
+const PIPELINE = [
+  ["Extract", "Text and font metadata from PDF or DOCX"],
+  ["Parse", "Section → clause → sub-clause hierarchy"],
+  ["Chunk", "300-token chunks that never cross a clause"],
+  ["Embed", "BGE vectors stored for FAISS search"],
+];
 
-export default function UploadView() {
+export default function UploadView({ server }) {
   const inputRef = useRef(null);
   const [dragging, setDragging] = useState(false);
-  const [status, setStatus] = useState("idle"); // idle | uploading | success | error
-  const [result, setResult] = useState(null);
+  const [status, setStatus] = useState("idle"); // idle | uploading | error
   const [error, setError] = useState("");
   const [fileName, setFileName] = useState("");
+  const [uploads, setUploads] = useState([]);
+
+  const disabled = server.info && server.info.uploads_enabled === false;
 
   async function handleFile(file) {
-    if (!file) return;
+    if (!file || disabled) return;
     if (!isAccepted(file)) {
       setStatus("error");
       setError("Only PDF and DOCX files are supported.");
@@ -27,125 +32,140 @@ export default function UploadView() {
     setFileName(file.name);
     setStatus("uploading");
     setError("");
-    setResult(null);
     try {
       const data = await uploadDocument(file);
-      setResult(data);
-      setStatus("success");
+      setUploads((u) => [data, ...u]);
+      setStatus("idle");
     } catch (err) {
       setError(err.message);
       setStatus("error");
     }
   }
 
-  function onDrop(e) {
-    e.preventDefault();
-    setDragging(false);
-    handleFile(e.dataTransfer.files?.[0]);
-  }
-
   return (
-    <div className="mx-auto w-full max-w-2xl">
-      <h2 className="text-lg font-semibold text-zinc-100">Upload a document</h2>
-      <p className="mt-1 text-sm text-zinc-400">
-        Add a PDF or DOCX to the knowledge base. It will be chunked, embedded and
-        indexed for querying.
-      </p>
-
-      <div
-        onDragOver={(e) => {
-          e.preventDefault();
-          setDragging(true);
-        }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={onDrop}
-        onClick={() => inputRef.current?.click()}
-        className={`mt-6 flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-6 py-14 text-center transition-colors ${
-          dragging
-            ? "border-accent bg-cyan-500/5"
-            : "border-zinc-700 hover:border-zinc-600 bg-zinc-900/40"
-        }`}
-      >
-        <input
-          ref={inputRef}
-          type="file"
-          accept=".pdf,.docx"
-          className="hidden"
-          onChange={(e) => handleFile(e.target.files?.[0])}
-        />
-        <svg
-          className="mb-3 h-10 w-10 text-zinc-500"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-          strokeWidth={1.5}
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 7.5 7.5 12M12 7.5V21"
-          />
-        </svg>
-        <p className="text-sm text-zinc-300">
-          <span className="font-medium text-accent">Click to browse</span> or drag
-          &amp; drop
+    <div className="mx-auto grid max-w-5xl gap-10 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+      <div>
+        <p className="eyebrow">Library</p>
+        <h1 className="mt-2 font-serif text-3xl text-ink sm:text-4xl">Add a document</h1>
+        <p className="mt-3 max-w-md text-[15px] leading-relaxed text-ink-soft">
+          Upload a contract, policy or agreement. It's parsed into its clause structure and
+          indexed, then you can ask about it right away.
         </p>
-        <p className="mt-1 text-xs text-zinc-500">PDF or DOCX</p>
-      </div>
 
-      <div className="mt-5">
-        <AnimatePresence mode="wait">
-          {status === "uploading" && (
-            <motion.div
-              key="uploading"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="flex items-center gap-3 rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-3 text-sm text-zinc-300"
-            >
-              <span className="h-4 w-4 animate-spin rounded-full border-2 border-zinc-600 border-t-accent" />
-              Ingesting <span className="font-medium text-zinc-100">{fileName}</span>…
-            </motion.div>
-          )}
-
-          {status === "success" && result && (
-            <motion.div
-              key="success"
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.4, ease: "easeOut" }}
-              className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 px-4 py-4"
-            >
-              <p className="text-sm font-medium text-emerald-400">
-                Uploaded successfully
-              </p>
-              <p className="mt-1 text-sm text-zinc-300">{result.filename}</p>
-              <div className="mt-3 flex flex-wrap gap-2 text-xs">
-                <span className="rounded-md bg-zinc-800 px-2.5 py-1 text-zinc-300">
-                  {result.pages_extracted} pages extracted
+        {disabled ? (
+          <div className="card mt-8 p-6 text-sm text-ink-soft">
+            <p className="font-medium text-ink">Uploads are turned off on this demo.</p>
+            <p className="mt-1">
+              You can ask questions about the sample contracts that are already indexed. To use
+              your own documents, run LexRAG locally.
+            </p>
+          </div>
+        ) : (
+          <div
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && inputRef.current?.click()}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragging(true);
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragging(false);
+              handleFile(e.dataTransfer.files?.[0]);
+            }}
+            onClick={() => status !== "uploading" && inputRef.current?.click()}
+            className={`mt-8 flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-14 text-center transition-colors ${
+              dragging ? "border-accent bg-accent-soft" : "border-line bg-white hover:border-ink-faint"
+            }`}
+          >
+            <input
+              ref={inputRef}
+              type="file"
+              accept=".pdf,.docx"
+              className="hidden"
+              onChange={(e) => {
+                handleFile(e.target.files?.[0]);
+                e.target.value = "";
+              }}
+            />
+            {status === "uploading" ? (
+              <>
+                <span className="h-8 w-8 animate-spin rounded-full border-2 border-line border-t-accent" />
+                <p className="mt-4 text-sm text-ink">
+                  Indexing <span className="font-medium">{fileName}</span>
+                </p>
+                <p className="mt-1 text-xs text-ink-muted">Large documents can take a minute.</p>
+              </>
+            ) : (
+              <>
+                <span className="grid h-11 w-11 place-items-center rounded-xl bg-paper ring-1 ring-line">
+                  <svg className="h-5 w-5 text-ink-soft" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 16V4m0 0l-4 4m4-4l4 4M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2" />
+                  </svg>
                 </span>
-                <span className="rounded-md bg-zinc-800 px-2.5 py-1 text-zinc-300">
-                  {result.chunks_created} chunks created
-                </span>
-              </div>
-            </motion.div>
-          )}
+                <p className="mt-4 text-sm text-ink">
+                  <span className="font-medium text-accent">Choose a file</span> or drop it here
+                </p>
+                <p className="mt-1 text-xs text-ink-muted">PDF or DOCX</p>
+              </>
+            )}
+          </div>
+        )}
 
+        <AnimatePresence>
           {status === "error" && (
-            <motion.div
-              key="error"
-              initial={{ opacity: 0, y: 12 }}
+            <motion.p
+              initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0 }}
-              transition={{ duration: 0.3 }}
-              className="rounded-lg border border-rose-500/30 bg-rose-500/5 px-4 py-3 text-sm text-rose-400"
+              role="alert"
+              className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
             >
               {error}
-            </motion.div>
+            </motion.p>
           )}
         </AnimatePresence>
+
+        {uploads.length > 0 && (
+          <ul className="mt-6 space-y-2">
+            {uploads.map((u) => (
+              <motion.li
+                key={u.document_id}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="card flex items-center justify-between gap-3 px-4 py-3"
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-emerald-100 text-xs text-emerald-700">✓</span>
+                  <span className="truncate text-sm font-medium text-ink">{u.filename}</span>
+                </div>
+                <span className="shrink-0 font-mono text-[11px] text-ink-muted">
+                  {u.pages_extracted} pages · {u.chunks_created} chunks
+                </span>
+              </motion.li>
+            ))}
+          </ul>
+        )}
       </div>
+
+      <aside className="lg:pt-16">
+        <p className="eyebrow mb-4">What happens on upload</p>
+        <ol className="space-y-4">
+          {PIPELINE.map(([title, desc], i) => (
+            <li key={title} className="flex gap-3">
+              <span className="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-white font-mono text-xs text-ink-soft ring-1 ring-line">
+                {i + 1}
+              </span>
+              <div>
+                <p className="text-sm font-medium text-ink">{title}</p>
+                <p className="text-sm text-ink-muted">{desc}</p>
+              </div>
+            </li>
+          ))}
+        </ol>
+      </aside>
     </div>
   );
 }

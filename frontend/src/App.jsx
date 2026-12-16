@@ -1,56 +1,99 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import UploadView from "./components/UploadView";
+import { health } from "./api";
 import QueryView from "./components/QueryView";
+import UploadView from "./components/UploadView";
 
 const TABS = [
-  { id: "query", label: "Query" },
-  { id: "upload", label: "Upload" },
+  { id: "ask", label: "Ask" },
+  { id: "library", label: "Add documents" },
 ];
 
+function StatusPill({ status }) {
+  const map = {
+    checking: { dot: "bg-ink-faint animate-pulse", text: "Connecting" },
+    online: { dot: "bg-emerald-500", text: "Online" },
+    offline: { dot: "bg-rose-500", text: "Offline" },
+  };
+  const s = map[status];
+  return (
+    <span className="hidden items-center gap-1.5 text-xs text-ink-muted sm:inline-flex">
+      <span className={`h-1.5 w-1.5 rounded-full ${s.dot}`} />
+      {s.text}
+    </span>
+  );
+}
+
 export default function App() {
-  const [tab, setTab] = useState("query");
+  const [tab, setTab] = useState("ask");
+  const [server, setServer] = useState({ status: "checking", info: null });
+
+  useEffect(() => {
+    let alive = true;
+    health()
+      .then((info) => alive && setServer({ status: "online", info }))
+      .catch(() => alive && setServer({ status: "offline", info: null }));
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   return (
-    <div className="min-h-full bg-zinc-950">
-      <header className="sticky top-0 z-10 border-b border-zinc-800 bg-zinc-950/80 backdrop-blur">
-        <div className="mx-auto flex max-w-3xl items-center justify-between px-4 py-4">
-          <div className="flex items-center gap-2">
-            <span className="h-2.5 w-2.5 rounded-full bg-accent shadow-[0_0_12px_2px_rgba(34,211,238,0.5)]" />
-            <span className="text-base font-semibold tracking-tight text-zinc-50">
-              Lex<span className="text-accent">RAG</span>
+    <div className="flex min-h-screen flex-col">
+      <header className="sticky top-0 z-20 border-b border-line/80 bg-paper/85 backdrop-blur">
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4 sm:px-6">
+          <button onClick={() => setTab("ask")} className="flex items-center gap-2.5" aria-label="LexRAG home">
+            <span className="grid h-7 w-7 place-items-center rounded-lg bg-ink">
+              <span className="font-serif text-[15px] font-semibold leading-none text-paper">L</span>
             </span>
-            <span className="ml-2 hidden text-xs text-zinc-500 sm:inline">
-              Your legal assistant
-            </span>
-          </div>
+            <span className="text-[15px] font-semibold tracking-tight">LexRAG</span>
+          </button>
 
-          <nav className="flex items-center gap-1 rounded-lg bg-zinc-900 p-1">
-            {TABS.map((t) => (
-              <button
-                key={t.id}
-                onClick={() => setTab(t.id)}
-                className={`relative rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
-                  tab === t.id ? "text-zinc-50" : "text-zinc-400 hover:text-zinc-200"
-                }`}
-              >
-                {tab === t.id && (
-                  <motion.span
-                    layoutId="tab-pill"
-                    className="absolute inset-0 rounded-md bg-zinc-800"
-                    transition={{ type: "spring", stiffness: 400, damping: 32 }}
-                  />
-                )}
-                <span className="relative">{t.label}</span>
-              </button>
-            ))}
-          </nav>
+          <div className="flex items-center gap-4">
+            <StatusPill status={server.status} />
+            <nav className="flex items-center rounded-full border border-line bg-white p-0.5 shadow-card">
+              {TABS.map((t) => (
+                <button
+                  key={t.id}
+                  onClick={() => setTab(t.id)}
+                  className={`relative rounded-full px-3.5 py-1.5 text-[13px] font-medium transition-colors ${
+                    tab === t.id ? "text-paper" : "text-ink-soft hover:text-ink"
+                  }`}
+                >
+                  {tab === t.id && (
+                    <motion.span
+                      layoutId="tab-pill"
+                      className="absolute inset-0 rounded-full bg-ink"
+                      transition={{ type: "spring", stiffness: 420, damping: 34 }}
+                    />
+                  )}
+                  <span className="relative">{t.label}</span>
+                </button>
+              ))}
+            </nav>
+          </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-3xl px-4 py-10">
-        {tab === "query" ? <QueryView /> : <UploadView />}
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-20 pt-10 sm:px-6 sm:pt-14">
+        {tab === "ask" ? <QueryView server={server} /> : <UploadView server={server} />}
       </main>
+
+      <footer className="border-t border-line">
+        <div className="mx-auto flex max-w-6xl flex-col gap-2 px-4 py-6 text-xs text-ink-muted sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <span>
+            BGE embeddings · FAISS · MiniLM cross-encoder rerank · clause-aware chunking
+          </span>
+          <a
+            href="https://github.com/Jesse-97/Orion"
+            target="_blank"
+            rel="noreferrer"
+            className="font-medium text-ink-soft underline decoration-line underline-offset-4 hover:text-ink"
+          >
+            Source and evaluation on GitHub
+          </a>
+        </div>
+      </footer>
     </div>
   );
 }
