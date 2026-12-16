@@ -123,3 +123,11 @@ jobs:
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.description=LexRAG backend (${{ matrix.backend }}, ${{ matrix.embed }})
           cache-from: type=gha,scope=${{ matrix.tag }}
+
+      - name: Compressed size in GHCR
+        run: |
+          ref="${{ env.IMAGE }}:${{ matrix.tag }}"
+          raw=$(docker buildx imagetools inspect --raw "$ref")
+          digest=$(echo "$raw" | python3 -c "import sys,json; d=json.load(sys.stdin); print(next((m['digest'] for m in d.get('manifests', []) if m.get('platform', {}).get('architecture') == 'amd64'), ''))")
+          [ -n "$digest" ] && raw=$(docker buildx imagetools inspect --raw "${{ env.IMAGE }}@$digest")
+          echo "$raw" | python3 -c "import sys,json; d=json.load(sys.stdin); print(f\"$ref compressed: {sum(l['size'] for l in d['layers'])/1e6:.0f} MB\")" | tee -a "$GITHUB_STEP_SUMMARY"
