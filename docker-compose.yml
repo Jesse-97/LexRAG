@@ -1,6 +1,8 @@
 # Runs the whole backend on one machine (local, or a free VM).
 #   docker compose up -d --build
 #   docker compose --profile ollama up -d --build   # also run Ollama
+name: lexrag
+
 services:
   mongo:
     image: mongo:8

@@ -85,7 +85,7 @@ export default function App() {
             BGE embeddings · FAISS · MiniLM cross-encoder rerank · clause-aware chunking
           </span>
           <a
-            href="https://github.com/Jesse-97/Orion"
+            href="https://github.com/Jesse-97/LexRAG"
             target="_blank"
             rel="noreferrer"
             className="font-medium text-ink-soft underline decoration-line underline-offset-4 hover:text-ink"

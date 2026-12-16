@@ -108,7 +108,7 @@ plain env vars.
 ## Step 5: Frontend on Vercel
 
 1. Sign in at https://vercel.com with GitHub, **Add New → Project**, import
-   `Jesse-97/Orion`.
+   `Jesse-97/LexRAG`.
 2. Settings:
    - **Root Directory:** `frontend`
    - **Framework Preset:** Vite (auto-detected)
