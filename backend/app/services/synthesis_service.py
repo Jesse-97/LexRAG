@@ -1,26 +1,25 @@
-# Ollama implementation of the synthesis service.
+# Synthesis service.
 #
-# Synthesis runs against a LOCAL Ollama instance (gemma3:4b on
-# http://localhost:11434) instead of the Gemini API, because the Gemini key is
-# blocked by a Google account-level restriction. Everything else — the function
-# signature synthesize(query, top_chunks), the return schema, the threshold
-# gate, the system prompt, the fence-stripping fallback and the graceful error
-# handling — is unchanged from the Gemini version.
+# The LLM backend is picked by LLM_PROVIDER (see app/config.py):
+#   ollama - local Ollama instance (default, what the project was built on)
+#   openai - any OpenAI-compatible chat completions API, e.g. Groq's free tier,
+#            used for the hosted demo where Ollama isn't available
+#   none   - retrieval-only; skips the LLM and returns the top passage
 #
-# Swapping back to Gemini is a single-function change: only the API call inside
-# synthesize() needs to be restored (re-add the genai client + generate_content
-# call); the rest of this module is provider-agnostic.
+# The function signature synthesize(query, top_chunks), the return schema, the
+# threshold gate, the system prompt and the JSON parsing are shared by all
+# providers; only the HTTP call differs.
 
 import json
 
 import requests
 
+from app import config
+
 # Top rerank score below this -> skip the API call and report insufficient evidence.
 # Chosen from observed reranker scores (relevant ~ -0.71, irrelevant ~ -5.77 / -6.69).
 RELEVANCE_THRESHOLD = -5.0
 
-OLLAMA_URL = "http://localhost:11434/api/generate"
-OLLAMA_MODEL = "qwen2.5:1.5b"
 
 SYSTEM_PROMPT = """You are a legal document analysis assistant.
 
@@ -106,28 +105,70 @@ def synthesize(query: str, top_chunks: list) -> dict:
         f"Question: {query}"
     )
 
+    provider = config.LLM_PROVIDER
+    if provider == "none":
+        return _retrieval_only(top_chunks)
+
     try:
-        # "format": "json" enforces JSON output natively on Ollama, the local
-        # equivalent of Gemini's response_mime_type="application/json". The
-        # fence-stripping fallback in _parse_response is just defensive.
-        response = requests.post(
-            OLLAMA_URL,
-            json={
-                "model": OLLAMA_MODEL,
-                "prompt": prompt,
-                "format": "json",
-                "stream": False,
-            },
-            timeout=120,
-        )
-        response.raise_for_status()
-        raw = response.json()["response"]
+        if provider == "openai":
+            raw = _call_openai_compatible(prompt)
+        else:
+            raw = _call_ollama(prompt)
     except Exception as exc:
         return {
             "answer": "Synthesis temporarily unavailable",
             "citation": None,
             "confidence": "low",
-            "reasoning": f"Ollama API call failed: {exc}",
+            "reasoning": f"{provider} call failed: {exc}",
         }
 
     return _parse_response(raw)
+
+
+def _call_ollama(prompt: str) -> str:
+    # "format": "json" enforces JSON output natively on Ollama.
+    response = requests.post(
+        config.OLLAMA_URL,
+        json={
+            "model": config.OLLAMA_MODEL,
+            "prompt": prompt,
+            "format": "json",
+            "stream": False,
+        },
+        timeout=120,
+    )
+    response.raise_for_status()
+    return response.json()["response"]
+
+
+def _call_openai_compatible(prompt: str) -> str:
+    if not config.LLM_API_KEY:
+        raise RuntimeError("LLM_API_KEY is not set")
+    response = requests.post(
+        f"{config.LLM_BASE_URL.rstrip('/')}/chat/completions",
+        headers={"Authorization": f"Bearer {config.LLM_API_KEY}"},
+        json={
+            "model": config.LLM_MODEL,
+            "messages": [{"role": "user", "content": prompt}],
+            "response_format": {"type": "json_object"},
+            "temperature": 0,
+        },
+        timeout=config.LLM_TIMEOUT,
+    )
+    response.raise_for_status()
+    return response.json()["choices"][0]["message"]["content"]
+
+
+def _retrieval_only(top_chunks: list) -> dict:
+    top = top_chunks[0]
+    return {
+        "answer": top.get("text", ""),
+        "citation": {
+            "document": top.get("filename"),
+            "section": top.get("section"),
+            "clause": top.get("clause"),
+            "page": top.get("page"),
+        },
+        "confidence": "medium" if top.get("relevance_score", -99) > 0 else "low",
+        "reasoning": "Retrieval-only mode: showing the highest-ranked passage without LLM synthesis.",
+    }
