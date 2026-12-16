@@ -1,9 +1,8 @@
-import tiktoken
 import pdfplumber
 from docx import Document as DocxDocument
-from langchain_text_splitters import RecursiveCharacterTextSplitter
 from app.models.embedding_model import embedding_model
 from app.services.hierarchy_parser import parse_pages
+from app.services.chunking import chunk_blocks
 from app.db import documents_collection, chunks_collection
 
 #Text Extraction
@@ -42,36 +41,6 @@ def extract_text_from_docx(file_path: str) -> list[dict]:
         bold = any(run.bold or (run.font and run.font.bold) for run in p.runs)
         lines.append({"text": text, "size": None, "bold": bold})
     return [{"lines": lines, "page": None}]
-
-#Tokenization and chunking
-
-tokenizer = tiktoken.get_encoding("cl100k_base")
-
-def token_length(text: str) -> int:
-    return len(tokenizer.encode(text))
-
-splitter = RecursiveCharacterTextSplitter(
-    chunk_size=300,
-    chunk_overlap=50,
-    length_function=token_length,
-    separators=["\n\n", "\n", ". ", " ", ""]
-)
-
-def chunk_blocks(blocks: list[dict]) -> list[dict]:
-    # Chunk each hierarchy block separately so a chunk never straddles two
-    # sections, and propagate the block's hierarchy tags onto every chunk.
-    all_chunks = []
-    for block in blocks:
-        text_chunks = splitter.split_text(block["text"])
-        for chunk_text in text_chunks:
-            all_chunks.append({
-                "text": chunk_text,
-                "page": block["page"],
-                "section": block["section"],
-                "clause": block["clause"],
-                "subclause": block["subclause"],
-            })
-    return all_chunks
 
 # Embedding and database storage
 
