@@ -1,0 +1,6 @@
+# MODEL_BACKEND=torch (default). Install CPU-only torch first:
+#   pip install --index-url https://download.pytorch.org/whl/cpu torch==2.12.0
+-r requirements-base.txt
+torch==2.12.0
+sentence-transformers==5.5.1
+transformers==5.11.0

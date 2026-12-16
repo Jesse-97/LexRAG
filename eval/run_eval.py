@@ -79,12 +79,19 @@ class BM25System:
         return [(self.pools[pool][i]["chunk_id"], float(scores[i])) for i in top]
 
 
-class DenseSystem:
-    name = "BGE-base + FAISS"
+def _backend_tag():
+    from app.config import MODEL_BACKEND
+    return "" if MODEL_BACKEND == "torch" else f" [{MODEL_BACKEND}]"
 
+
+class DenseSystem:
     def __init__(self, pools, corpus):
         import faiss
+        from app.config import EMBED_MODEL
         from app.models.embedding_model import embedding_model
+        short = EMBED_MODEL.split("/")[-1].replace("-en-v1.5", "").replace("bge-", "BGE-")
+        self.name = f"{short} + FAISS{_backend_tag()}"
+        self.cache_tag = EMBED_MODEL.split("/")[-1] + _backend_tag().replace(" [", "-").rstrip("]")
         self.embedder = embedding_model
         self.pools = pools
         emb = self._embed_corpus(corpus)
@@ -99,14 +106,11 @@ class DenseSystem:
     def _embed_corpus(self, corpus):
         # Same as embed_chunk() (no prefix, normalized), just batched.
         h = hashlib.sha1("".join(c["text"] for c in corpus).encode()).hexdigest()[:12]
-        path = CACHE / f"bge-base-{h}.npy"
+        path = CACHE / f"{self.cache_tag}-{h}.npy"
         if path.exists():
             return np.load(path)
         t0 = time.perf_counter()
-        emb = self.embedder.model.encode(
-            [c["text"] for c in corpus], normalize_embeddings=True,
-            batch_size=32, show_progress_bar=True,
-        ).astype("float32")
+        emb = np.asarray(self.embedder.embed_chunks([c["text"] for c in corpus]), dtype="float32")
         print(f"embedded {len(corpus)} chunks in {time.perf_counter() - t0:.1f}s")
         CACHE.mkdir(exist_ok=True)
         np.save(path, emb)
@@ -126,7 +130,7 @@ class RerankSystem:
         self.reranker = reranker_model
         self.depth = depth
         self.text = {c["chunk_id"]: c["text"] for chunks in dense.pools.values() for c in chunks}
-        self.name = f"BGE + FAISS top-{depth} -> MiniLM rerank"
+        self.name = f"BGE + FAISS top-{depth} -> MiniLM rerank{_backend_tag()}"
 
     def retrieve(self, query, pool, k):
         cands = self.dense.retrieve(query, pool, self.depth)
