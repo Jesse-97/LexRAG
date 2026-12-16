@@ -52,32 +52,42 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.backend }}
           cache-to: type=gha,mode=max,scope=${{ matrix.backend }}
 
-      - name: Smoke test (offline model load, peak RSS, /api/health)
+      - name: Smoke test (offline model load, memory, /api/health)
         run: |
-          docker image inspect lexrag-backend:test --format 'Image size: {{.Size}} bytes' | tee -a "$GITHUB_STEP_SUMMARY"
+          set -euo pipefail
+          docker image inspect lexrag-backend:test --format 'Image size (uncompressed): {{.Size}} bytes' | tee -a "$GITHUB_STEP_SUMMARY"
           cat > /tmp/probe.py <<'PY'
-          import resource
+          import re
+
+          def mem():
+              s = open("/proc/self/status").read()
+              rss = int(re.search(r"VmRSS:\s+(\d+)", s).group(1)) // 1024
+              hwm = int(re.search(r"VmHWM:\s+(\d+)", s).group(1)) // 1024
+              return f"RSS {rss} MB (peak {hwm} MB)"
+
           from app.models.embedding_model import embedding_model as e
           from app.models.reranker_model import reranker_model as r
-          load = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
-          passage = " ".join(["The Licensee shall indemnify the Licensor against all claims"] * 30)
+          print("after model load:", mem())
+          passage = " ".join(["The Licensee shall indemnify the Licensor against all third-party claims."] * 25)
           q = e.embed_query("Who has to indemnify whom?")
           s = r.score("Who has to indemnify whom?", [passage] * 10)
-          peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
-          print(f"dim={q.shape[0]} scores={[round(float(x), 2) for x in s[:2]]}")
-          print(f"peak RSS after model load: {load:.0f} MB, after embed + rerank of 10 passages: {peak:.0f} MB")
+          print("after one query (embed + rerank 10 x ~300 tokens):", mem())
+          e.embed_chunks([passage] * 32)
+          print("after embedding 32 chunks (upload/seed path):", mem())
+          print(f"dim={q.shape[0]} top scores={[round(float(x), 2) for x in s[:2]]}")
           PY
-          docker run --rm --network none -v /tmp/probe.py:/tmp/probe.py:ro \
+          docker run --rm --network none -e PYTHONPATH=/app -v /tmp/probe.py:/tmp/probe.py:ro \
             lexrag-backend:test python /tmp/probe.py | tee -a "$GITHUB_STEP_SUMMARY"
 
           docker run -d --name api --network none -e PORT=9000 lexrag-backend:test
+          ok=""
           for i in $(seq 1 60); do
-            if docker exec api python -c "import urllib.request,sys; sys.stdout.write(urllib.request.urlopen('http://127.0.0.1:9000/api/health').read().decode())"; then
-              echo; break
+            if docker exec api python -c "import urllib.request,sys; sys.stdout.write(urllib.request.urlopen('http://127.0.0.1:9000/api/health').read().decode())" 2>/dev/null; then
+              ok=1; echo; break
             fi
             sleep 2
           done
-          docker exec api python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9000/api/health')"
+          [ -n "$ok" ] || { docker logs api; exit 1; }
           echo "uvicorn container memory (idle, models loaded): $(docker stats --no-stream --format '{{.MemUsage}}' api)" | tee -a "$GITHUB_STEP_SUMMARY"
           docker inspect api --format 'Cmd: {{json .Config.Cmd}}  ExposedPorts: {{json .Config.ExposedPorts}}' | tee -a "$GITHUB_STEP_SUMMARY"
           docker rm -f api
