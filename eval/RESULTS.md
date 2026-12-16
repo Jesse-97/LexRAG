@@ -48,21 +48,46 @@ Two scopes:
 | Scope | System | R@1 | R@5 | R@10 | MRR@10 | nDCG@10 | Latency (ms/query) |
 |---|---|---|---|---|---|---|---|
 | contract | BM25 (rank_bm25) | 0.386 | 0.660 | 0.732 | 0.569 | 0.580 | 0.2 |
-| global | BM25 (rank_bm25) | 0.075 | 0.192 | 0.272 | 0.148 | 0.169 | 2.3 |
+| contract | BGE-base + FAISS | 0.441 | 0.703 | 0.758 | 0.618 | 0.631 | 51.1 |
+| contract | BGE + FAISS top-30 -> MiniLM rerank | 0.471 | 0.695 | 0.804 | 0.629 | 0.651 | 1385.7 |
+| global | BM25 (rank_bm25) | 0.075 | 0.192 | 0.272 | 0.148 | 0.169 | 1.4 |
+| global | BGE-base + FAISS | 0.097 | 0.205 | 0.327 | 0.182 | 0.201 | 49.6 |
+| global | BGE + FAISS top-30 -> MiniLM rerank | 0.082 | 0.232 | 0.362 | 0.175 | 0.209 | 1453.2 |
 
-_100 queries, 1163 chunks, 20 contracts. Latency is mean wall-clock per query on 2 CPU cores (x86_64, Linux, python 3.13.18), index build and chunk embedding excluded._
+_100 queries, 1163 chunks, 20 contracts. Latency is mean wall-clock per query on 4 CPU cores (GitHub Actions ubuntu-latest, x86_64, python 3.12), index build and chunk embedding excluded._
 <!-- results:end -->
 
-**Status:** only the BM25 baseline has been run so far. The dense and rerank
-rows need the BGE and MiniLM weights from huggingface.co, which the machine
-used for this first run could not reach. Run the full eval on a machine with
-internet access (below) and the table above is rewritten with all six rows.
+The rows above use the default PyTorch backend (`MODEL_BACKEND=torch`), the
+same models the app runs locally. Reranking the top 30 dense candidates lifts
+R@1 from 0.441 to 0.471 and R@10 from 0.758 to 0.804 on the per-contract task.
+
+### ONNX backend (`MODEL_BACKEND=onnx`, used by the hosted demo)
+
+Same eval, same runner, models served by ONNX Runtime through fastembed
+(int8 BGE weights). The `.github/workflows/eval.yml` workflow runs all three
+setups and writes these tables to its run summary.
+
+| Scope | System | R@1 | R@5 | R@10 | MRR@10 | nDCG@10 | Latency (ms/query) |
+|---|---|---|---|---|---|---|---|
+| contract | BGE-base + FAISS [onnx] | 0.441 | 0.703 | 0.758 | 0.618 | 0.631 | 37.8 |
+| contract | BGE-base + FAISS -> MiniLM rerank [onnx] | 0.471 | 0.695 | 0.804 | 0.629 | 0.651 | 1017.4 |
+| global | BGE-base + FAISS [onnx] | 0.097 | 0.205 | 0.327 | 0.183 | 0.201 | 38.3 |
+| global | BGE-base + FAISS -> MiniLM rerank [onnx] | 0.082 | 0.232 | 0.362 | 0.175 | 0.209 | 1047.8 |
+| contract | BGE-small + FAISS [onnx] | 0.334 | 0.654 | 0.738 | 0.531 | 0.561 | 9.0 |
+| contract | BGE-small + FAISS -> MiniLM rerank [onnx] | 0.463 | 0.670 | 0.774 | 0.622 | 0.636 | 613.0 |
+| global | BGE-small + FAISS [onnx] | 0.042 | 0.172 | 0.260 | 0.123 | 0.143 | 8.9 |
+| global | BGE-small + FAISS -> MiniLM rerank [onnx] | 0.082 | 0.207 | 0.317 | 0.157 | 0.186 | 612.6 |
+
+ONNX bge-base matches PyTorch to three decimals. bge-small (the 512 MB
+`onnx-small` image) loses a lot before reranking, but the reranker recovers
+most of it (per-contract nDCG@10 0.636 vs 0.651).
 
 ## Reproduce
 
 ```bash
 pip install -r backend/requirements.txt -r eval/requirements.txt
 python eval/run_eval.py --update-md        # all systems, both scopes
+MODEL_BACKEND=onnx python eval/run_eval.py # ONNX backend (pip install -r backend/requirements-onnx.txt)
 python eval/run_eval.py --systems bm25     # BM25 only, no model download
 ```
 

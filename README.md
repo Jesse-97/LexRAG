@@ -82,19 +82,22 @@ through LexRAG's own hierarchy parser and chunker, giving 1,163 chunks.
 | Scope | System | R@1 | R@5 | R@10 | MRR@10 | nDCG@10 |
 |---|---|---|---|---|---|---|
 | per contract | BM25 baseline | 0.386 | 0.660 | 0.732 | 0.569 | 0.580 |
-| per contract | BGE + FAISS | not run yet | | | | |
-| per contract | BGE + FAISS + MiniLM rerank | not run yet | | | | |
+| per contract | BGE + FAISS | 0.441 | 0.703 | 0.758 | 0.618 | 0.631 |
+| per contract | BGE + FAISS + MiniLM rerank | 0.471 | 0.695 | 0.804 | 0.629 | 0.651 |
 
-Only the BM25 baseline has run so far; the dense and rerank rows need a machine
-that can download the model weights. Full method, the stricter all-contracts
-setting, and latency are in [eval/RESULTS.md](eval/RESULTS.md). Reproduce with
-`python eval/run_eval.py --update-md`.
+Full method, the stricter all-contracts setting, latency and the ONNX
+backend numbers are in [eval/RESULTS.md](eval/RESULTS.md). Reproduce with
+`python eval/run_eval.py --update-md`; the `Retrieval eval` GitHub Actions
+workflow runs it on every change to the models.
 
 ## Deployment
 
 See [DEPLOY.md](DEPLOY.md). The synthesis LLM is configurable with
 `LLM_PROVIDER` (`ollama` for local use, `openai` for any OpenAI-compatible API
 such as Groq, or `none` for retrieval-only), so the hosted demo doesn't need Ollama.
+The model runtime is configurable too: `MODEL_BACKEND=onnx` swaps PyTorch for
+ONNX Runtime (same scores, 30-50% less memory), which is what the hosted
+backend image uses.
 
 ## Author / Acknowledgements
 
