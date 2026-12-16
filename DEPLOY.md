@@ -117,16 +117,18 @@ plain env vars.
      (no trailing slash)
 3. Deploy. Check the `*.vercel.app` URL works end to end.
 
-## Step 6: lexrag.greeman.in (GoDaddy DNS)
+## Step 6: lexrag.greeman.in (Cloudflare DNS)
 
 1. In Vercel: project → **Settings → Domains** → add `lexrag.greeman.in`.
    Vercel shows the CNAME target to use (either `cname.vercel-dns.com` or a
    project-specific `*.vercel-dns-0xx.com` value; use exactly what it shows).
-2. In GoDaddy: **My Products → greeman.in → DNS → Add New Record**:
+2. In Cloudflare: **greeman.in → DNS → Records → Add record**:
 
-   | Type | Name | Value | TTL |
-   |---|---|---|---|
-   | CNAME | `lexrag` | the target Vercel showed | 1 hour |
+   | Type | Name | Target | Proxy status | TTL |
+   |---|---|---|---|---|
+   | CNAME | `lexrag` | the target Vercel showed | DNS only (grey cloud) | Auto |
+
+   Keep the proxy off, or Vercel can't issue the HTTPS certificate.
 
    This only adds a subdomain. It doesn't touch the MX records, so email on
    greeman.in keeps working.
@@ -157,8 +159,8 @@ See `backend/.env.example`.
   was cut to 2 OCPU / 12 GB in June 2026, which is still enough). Install Docker,
   copy `backend/.env.example` to `backend/.env`, then from the repo root run
   `docker compose up -d --build` (add `--profile ollama` to also run Ollama and
-  keep `LLM_PROVIDER=ollama`). Put Caddy in front for HTTPS and add a GoDaddy
-  **A** record `api-lexrag` → the VM's public IP. More setup and upkeep than
+  keep `LLM_PROVIDER=ollama`). Put Caddy in front for HTTPS and add a Cloudflare
+  **A** record (DNS only) `api-lexrag` → the VM's public IP. More setup and upkeep than
   Cloud Run, but no per-request billing and Ollama works.
 - **Hugging Face Spaces (Docker)**, only if your account still has free CPU Basic
   quota (or with PRO). Create a Docker Space, copy the contents of `backend/`
