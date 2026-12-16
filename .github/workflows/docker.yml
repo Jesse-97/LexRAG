@@ -76,8 +76,18 @@ jobs:
           print("after embedding 32 chunks (upload/seed path):", mem())
           print(f"dim={q.shape[0]} top scores={[round(float(x), 2) for x in s[:2]]}")
           PY
-          docker run --rm --network none -e PYTHONPATH=/app -v /tmp/probe.py:/tmp/probe.py:ro \
-            lexrag-backend:test python /tmp/probe.py | tee -a "$GITHUB_STEP_SUMMARY"
+          probe() {
+            echo "#### $1" | tee -a "$GITHUB_STEP_SUMMARY"
+            shift
+            docker run --rm -e PYTHONPATH=/app -v /tmp/probe.py:/tmp/probe.py:ro "$@" \
+              lexrag-backend:test python /tmp/probe.py | tee -a "$GITHUB_STEP_SUMMARY"
+          }
+          probe "default (offline)" --network none
+          if [ "${{ matrix.backend }}" = onnx ]; then
+            probe "MODEL_THREADS=1" --network none -e MODEL_THREADS=1
+            probe "bge-small, MODEL_THREADS=1 (downloads bge-small)" \
+              -e HF_HUB_OFFLINE=0 -e EMBED_MODEL=BAAI/bge-small-en-v1.5 -e MODEL_THREADS=1
+          fi
 
           docker run -d --name api --network none -e PORT=9000 lexrag-backend:test
           ok=""
